@@ -13,6 +13,9 @@ public final class BatchCacheList: CacheList {
 
     public static func isBatchRepresentable(_ cache: any KVCache) -> Bool {
         if cache is RotatingKVCache { return false }
+        // Auxiliary caches (e.g. Qwen4's QSA indexer keys) keep state the batch
+        // views cannot represent: `BatchKVCache` lacks their update path.
+        if cache is any AuxiliaryKVCache { return false }
         if let list = cache as? CacheList {
             return (0 ..< list.cacheCount).allSatisfy { isBatchRepresentable(list[$0]) }
         }

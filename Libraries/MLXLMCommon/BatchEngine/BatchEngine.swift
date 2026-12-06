@@ -287,8 +287,23 @@ public actor BatchEngine {
                 parameters.maxKVSize = defaultMaxKVSize
             }
             do {
-                let cache = try MLXExecutionCoordinator.withLock {
-                    try context.model.newCache(parameters: parameters)
+                var cache: [any KVCache]
+                do {
+                    cache = try MLXExecutionCoordinator.withLock {
+                        try context.model.newCache(parameters: parameters)
+                    }
+                } catch let error as KVCacheConfigurationError {
+                    // Architectures with a mixed cache (Qwen4's KV layers beside
+                    // linear state) reject a typed capacity: their cache decides
+                    // its own length. Run them uncapped rather than dropping the
+                    // request, which surfaced as an empty `stop` response.
+                    guard case .incompatibleCapacity = error else { throw error }
+                    var uncapped = parameters
+                    uncapped.maxKVSize = nil
+                    uncapped.kvCache = nil
+                    cache = try MLXExecutionCoordinator.withLock {
+                        try context.model.newCache(parameters: uncapped)
+                    }
                 }
                 activeSlots.append(BatchSlot(request: request, cache: cache))
             } catch {
