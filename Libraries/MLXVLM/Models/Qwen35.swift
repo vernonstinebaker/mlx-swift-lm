@@ -1780,7 +1780,13 @@ private final class Qwen35Vision: Module {
     }
 }
 
-public class Qwen35: Module, VLMModel, HiddenStateCaptureModel, TokenEmbedderModel {
+public class Qwen35: Module, VLMModel, HiddenStateCaptureModel, TokenEmbedderModel,
+    InputOnlyEmbeddingsProviding
+{
+    public var inputOnlyEmbeddings: [Embedding] {
+        languageModel.lmHead == nil ? [] : [languageModel.model.embedTokens]
+    }
+
     @ModuleInfo(key: "vision_tower") private var visionModel: Qwen3VLVision.VisionModel?
     @ModuleInfo(key: "language_model") var languageModel: Qwen35Language.LanguageModel
 
@@ -1908,7 +1914,8 @@ public class Qwen35: Module, VLMModel, HiddenStateCaptureModel, TokenEmbedderMod
             let vision = try vision()
             let typedPixels = concatenated(pixelParts).asType(vision.patchEmbed.proj.weight.dtype)
             pixelValues = typedPixels
-            let inputIds = input.text.tokens
+            let tokens = input.text.tokens
+            let inputIds = tokens.ndim == 1 ? tokens[.newAxis, 0...] : tokens
             let textEmbeds = languageModel.model.embedTokens(inputIds)
             let (visionHidden, _) = vision(typedPixels, gridTHW: frames)
             let visionFeatures = visionHidden.asType(textEmbeds.dtype)

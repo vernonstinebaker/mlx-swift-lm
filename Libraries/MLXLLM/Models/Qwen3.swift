@@ -188,8 +188,10 @@ public class Qwen3ModelInner: Module {
 }
 
 public class Qwen3Model: Module, LLMModel, KVCacheDimensionProvider, HiddenStateCaptureModel,
-    TokenEmbedderModel
+    TokenEmbedderModel, InputOnlyEmbeddingsProviding
 {
+    public var inputOnlyEmbeddings: [Embedding] { lmHead == nil ? [] : [model.embedTokens] }
+
     public let vocabularySize: Int
     public let kvHeads: [Int]
 
