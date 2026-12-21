@@ -151,11 +151,12 @@ public enum DFlash2Sampling {
         var residual = targetProbabilities[0, accepted]
         let indices = draftIndices[0, accepted]
         let values = MLX.take(residual, indices) - draftProbabilities[0, accepted]
-        residual = putAlong(
-            residual.expandedDimensions(axis: 0),
-            indices.expandedDimensions(axis: 0),
-            values: values.expandedDimensions(axis: 0),
-            axis: -1)[0]
+        residual =
+            putAlong(
+                residual.expandedDimensions(axis: 0),
+                indices.expandedDimensions(axis: 0),
+                values: values.expandedDimensions(axis: 0),
+                axis: -1)[0]
         residual = maximum(residual, MLXArray(Float(0)))
         let total = residual.sum()
         // An all-zero residual means the draft distribution dominated the

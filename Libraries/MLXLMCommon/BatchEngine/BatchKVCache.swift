@@ -41,8 +41,10 @@ public final class BatchKVCache: BaseKVCache {
         let keyLengths = slotCaches.map { cache in
             min(cache.offset + n, cache.maxSize ?? .max)
         }
-        return .array(createBatchCausalMask(
-            queryLen: n, offsets: offsets, effectiveKeyLens: keyLengths, windowSize: windowSize))
+        return .array(
+            createBatchCausalMask(
+                queryLen: n, offsets: offsets, effectiveKeyLens: keyLengths, windowSize: windowSize)
+        )
     }
 
     public override var state: [MLXArray] {
@@ -61,11 +63,12 @@ public final class BatchKVCache: BaseKVCache {
 
     private func padAndConcatenate(_ arrays: [MLXArray]) -> MLXArray {
         let maxLength = arrays.map { $0.dim(2) }.max() ?? 0
-        return concatenated(arrays.map { array in
-            guard array.dim(2) < maxLength else { return array }
-            var shape = array.shape
-            shape[2] = maxLength - array.dim(2)
-            return concatenated([array, MLXArray.zeros(shape, dtype: array.dtype)], axis: 2)
-        }, axis: 0)
+        return concatenated(
+            arrays.map { array in
+                guard array.dim(2) < maxLength else { return array }
+                var shape = array.shape
+                shape[2] = maxLength - array.dim(2)
+                return concatenated([array, MLXArray.zeros(shape, dtype: array.dtype)], axis: 2)
+            }, axis: 0)
     }
 }

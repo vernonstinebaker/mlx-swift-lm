@@ -42,7 +42,8 @@ public enum DFlash2RuntimeError: Error, LocalizedError {
 }
 
 public struct DFlash2RuntimeArgs: @unchecked Sendable {
-    public let target: any (HiddenStateCaptureModel & TokenEmbedderModel & DFlash2VerifyRollbackModel)
+    public let target:
+        any (HiddenStateCaptureModel & TokenEmbedderModel & DFlash2VerifyRollbackModel)
     public let drafter: DFlash2DraftModel
     public let targetLayerIDs: [Int]
     public let maskTokenID: Int32
@@ -101,7 +102,8 @@ public enum SpecDecRuntimeDFlash2 {
         )
         let promptRows = args.inputIds.dim(1)
         if contextHidden.dim(1) > prefillHiddenLimit {
-            contextHidden = contextHidden[0..., (contextHidden.dim(1) - prefillHiddenLimit)..., 0...]
+            contextHidden =
+                contextHidden[0..., (contextHidden.dim(1) - prefillHiddenLimit)..., 0...]
         }
         let lastLogits = prefillLogits[0..., (prefillLogits.dim(1) - 1)..., 0...]
         var lastToken = argMax(lastLogits, axis: -1).item(Int32.self)
@@ -179,7 +181,8 @@ public enum SpecDecRuntimeDFlash2 {
             // The target conforms to DFlash2VerifyRollbackModel (enforced by
             // the args type), so the eager input_capture rollback is always
             // available; capture_commit is intentionally not offered.
-            let (logits, captured) = NativeMTPVerifierStatePolicy.withVerifierMode("input_capture") {
+            let (logits, captured) = NativeMTPVerifierStatePolicy.withVerifierMode("input_capture")
+            {
                 args.target.callAsFunction(
                     verifyInput, cache: cache, captureLayerIDs: captureLayerIDs,
                     recordPrefixCommitStates: false)
@@ -203,8 +206,9 @@ public enum SpecDecRuntimeDFlash2 {
                 for layer in cache where layer.isTrimmable {
                     _ = layer.trim(rejected)
                 }
-                guard args.target.commitVerifiedBlock(
-                    cache: cache, acceptedInputs: committedInputs)
+                guard
+                    args.target.commitVerifiedBlock(
+                        cache: cache, acceptedInputs: committedInputs)
                 else {
                     // The recurrent layers had no stash for the accepted
                     // prefix; the cache can no longer be trusted. Truncating

@@ -1,30 +1,32 @@
 import Foundation
 import MLX
 import MLXLLM
-@testable import MLXLMCommon
 import Testing
+
+@testable import MLXLMCommon
 
 @Suite("DFlash stage one", .serialized)
 struct DFlashStageOneTests {
     @Test("DFlash checkpoint config supports nested block size and RoPE")
     func decodesNestedCheckpointConfiguration() throws {
-        let data = Data("""
-        {
-          "hidden_size": 5120,
-          "num_hidden_layers": 6,
-          "num_attention_heads": 32,
-          "num_key_value_heads": 8,
-          "head_dim": 128,
-          "intermediate_size": 17408,
-          "rms_norm_eps": 0.000001,
-          "rope_parameters": { "rope_theta": 10000000 },
-          "dflash_config": {
-            "block_size": 16,
-            "mask_token_id": 248077,
-            "target_layer_ids": [1, 10, 18, 27, 35, 44, 52, 61]
-          }
-        }
-        """.utf8)
+        let data = Data(
+            """
+            {
+              "hidden_size": 5120,
+              "num_hidden_layers": 6,
+              "num_attention_heads": 32,
+              "num_key_value_heads": 8,
+              "head_dim": 128,
+              "intermediate_size": 17408,
+              "rms_norm_eps": 0.000001,
+              "rope_parameters": { "rope_theta": 10000000 },
+              "dflash_config": {
+                "block_size": 16,
+                "mask_token_id": 248077,
+                "target_layer_ids": [1, 10, 18, 27, 35, 44, 52, 61]
+              }
+            }
+            """.utf8)
 
         let configuration = try JSONDecoder().decode(DFlashDrafterConfiguration.self, from: data)
 
@@ -50,43 +52,50 @@ struct DFlashStageOneTests {
         .enabled(if: ProcessInfo.processInfo.environment["MLX_RUN_SPECDEC_TESTS"] == "1")
     )
     func linearOutputMatchesGreedyQwen3() throws {
-        let targetConfiguration = try JSONDecoder().decode(Qwen3Configuration.self, from: Data("""
-        {
-          "hidden_size": 128,
-          "num_hidden_layers": 4,
-          "intermediate_size": 256,
-          "num_attention_heads": 4,
-          "num_key_value_heads": 2,
-          "head_dim": 32,
-          "rms_norm_eps": 0.000001,
-          "vocab_size": 512
-        }
-        """.utf8))
-        let drafterConfiguration = try JSONDecoder().decode(DFlashDrafterConfiguration.self, from: Data("""
-        {
-          "hidden_size": 128,
-          "num_hidden_layers": 2,
-          "num_attention_heads": 4,
-          "num_key_value_heads": 2,
-          "head_dim": 32,
-          "intermediate_size": 256,
-          "block_size": 4,
-          "dflash_config": {
-            "mask_token_id": 500,
-            "target_layer_ids": [0, 2]
-          }
-        }
-        """.utf8))
+        let targetConfiguration = try JSONDecoder().decode(
+            Qwen3Configuration.self,
+            from: Data(
+                """
+                {
+                  "hidden_size": 128,
+                  "num_hidden_layers": 4,
+                  "intermediate_size": 256,
+                  "num_attention_heads": 4,
+                  "num_key_value_heads": 2,
+                  "head_dim": 32,
+                  "rms_norm_eps": 0.000001,
+                  "vocab_size": 512
+                }
+                """.utf8))
+        let drafterConfiguration = try JSONDecoder().decode(
+            DFlashDrafterConfiguration.self,
+            from: Data(
+                """
+                {
+                  "hidden_size": 128,
+                  "num_hidden_layers": 2,
+                  "num_attention_heads": 4,
+                  "num_key_value_heads": 2,
+                  "head_dim": 32,
+                  "intermediate_size": 256,
+                  "block_size": 4,
+                  "dflash_config": {
+                    "mask_token_id": 500,
+                    "target_layer_ids": [0, 2]
+                  }
+                }
+                """.utf8))
         let target = Qwen3Model(targetConfiguration)
         let prompt: [Int32] = [7, 11, 13, 17]
-        let result = SpecDecRuntimeLinear.run(.init(
-            target: target,
-            drafter: DFlashDraftModel(drafterConfiguration),
-            targetBlockIDs: [0, 2],
-            maskTokenID: 500,
-            inputIds: MLXArray(prompt).reshaped(1, prompt.count),
-            maxNewTokens: 8
-        ))
+        let result = SpecDecRuntimeLinear.run(
+            .init(
+                target: target,
+                drafter: DFlashDraftModel(drafterConfiguration),
+                targetBlockIDs: [0, 2],
+                maskTokenID: 500,
+                inputIds: MLXArray(prompt).reshaped(1, prompt.count),
+                maxNewTokens: 8
+            ))
 
         var expected = prompt
         for _ in 0 ..< 8 {

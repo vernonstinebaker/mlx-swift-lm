@@ -1,7 +1,7 @@
+import Foundation
 import MLX
 import MLXLLM
 import Testing
-import Foundation
 
 @testable import MLXLMCommon
 

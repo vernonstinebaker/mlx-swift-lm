@@ -18,6 +18,10 @@ final class Qwen35ContinuationTests: XCTestCase {
     // MARK: - Tiny model
 
     private func makeTinyModel() throws -> Qwen35 {
+        try Self.makeModel()
+    }
+
+    static func makeModel(tied: Bool = false) throws -> Qwen35 {
         let json = """
             {
                 "model_type": "qwen3_5_vl",
@@ -28,6 +32,7 @@ final class Qwen35ContinuationTests: XCTestCase {
                 "vocab_size": 512,
                 "text_config": {
                     "model_type": "qwen3_5",
+                    "tie_word_embeddings": \(tied),
                     "hidden_size": 64,
                     "num_hidden_layers": 4,
                     "intermediate_size": 128,
@@ -210,15 +215,17 @@ final class Qwen35ContinuationTests: XCTestCase {
         let rootTokenID = sampleLastToken(model(prefix, cache: baseCache))
 
         let rootCache = DDTreeCacheIntegration.fork(baseCache)
-        let acceptedChildTokenID = sampleLastToken(model(
-            MLXArray([rootTokenID]).reshaped(1, 1),
-            cache: rootCache
-        ))
+        let acceptedChildTokenID = sampleLastToken(
+            model(
+                MLXArray([rootTokenID]).reshaped(1, 1),
+                cache: rootCache
+            ))
         let childCache = DDTreeCacheIntegration.fork(rootCache)
-        let acceptedGrandchildTokenID = sampleLastToken(model(
-            MLXArray([acceptedChildTokenID]).reshaped(1, 1),
-            cache: childCache
-        ))
+        let acceptedGrandchildTokenID = sampleLastToken(
+            model(
+                MLXArray([acceptedChildTokenID]).reshaped(1, 1),
+                cache: childCache
+            ))
         let siblingTokenID = (acceptedChildTokenID + 1) % 512
         let tree = DDTree(nodes: [
             .init(tokenID: rootTokenID, parentID: nil, depth: 0, score: 1),
@@ -251,10 +258,11 @@ final class Qwen35ContinuationTests: XCTestCase {
         let rootTokenID = sampleLastToken(model(prefix, cache: baseCache))
 
         let rootCache = DDTreeCacheIntegration.fork(baseCache)
-        let acceptedChildTokenID = sampleLastToken(model(
-            MLXArray([rootTokenID]).reshaped(1, 1),
-            cache: rootCache
-        ))
+        let acceptedChildTokenID = sampleLastToken(
+            model(
+                MLXArray([rootTokenID]).reshaped(1, 1),
+                cache: rootCache
+            ))
         let siblingTokenID = (acceptedChildTokenID + 1) % 512
         let first = DDTree(nodes: [
             .init(tokenID: rootTokenID, parentID: nil, depth: 0, score: 1),

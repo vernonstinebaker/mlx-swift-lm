@@ -120,9 +120,11 @@ public enum DFlash2Loader {
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let dflash = json["dflash_config"] as? [String: Any]
         else { return false }
-        let hasSelector = ((dflash["selector_top_k"] as? Int) ?? 0) > 0
+        let hasSelector =
+            ((dflash["selector_top_k"] as? Int) ?? 0) > 0
             && ((dflash["selector_rank"] as? Int) ?? 0) > 0
-        let hasConv = ((dflash["conv_kernel_size"] as? Int) ?? 0) > 0
+        let hasConv =
+            ((dflash["conv_kernel_size"] as? Int) ?? 0) > 0
             && ((dflash["conv_group_size"] as? Int) ?? 0) > 0
         return hasSelector && hasConv
     }

@@ -146,7 +146,8 @@ public struct DFlash2Configuration: Sendable {
         self.maxPositionEmbeddings = (root["max_position_embeddings"] as? Int) ?? 131_072
 
         // `rope_parameters` (transformers ≥5) or the legacy flat key.
-        let ropeObject = (root["rope_parameters"] as? [String: Any])
+        let ropeObject =
+            (root["rope_parameters"] as? [String: Any])
             ?? (root["rope_scaling"] as? [String: Any])
         self.ropeTheta =
             ((root["rope_theta"] as? NSNumber)?.floatValue)
@@ -276,7 +277,8 @@ final class GroupedDynamicCausalConv: Module {
         hidden: MLXArray, dynamic: MLXArray, base: MLXArray, groupSize: Int
     ) -> MLXArray {
         if convTraceEnabled {
-            let line = "[DFlash2Conv] hidden=\(hidden.shape) dynamic=\(dynamic.shape)"
+            let line =
+                "[DFlash2Conv] hidden=\(hidden.shape) dynamic=\(dynamic.shape)"
                 + " base=\(base.shape) groupSize=\(groupSize)\n"
             FileHandle.standardError.write(Data(line.utf8))
         }
@@ -544,7 +546,8 @@ final class DFlash2DecoderLayer: Module {
         guard x.ndim == 3 else { return x }
         var residual = x
         var (h, kernel) = attentionConv.prepare(inputLayerNorm(x))
-        h = residual
+        h =
+            residual
             + attentionConv.finish(
                 attention(h, context: context, rope: rope, cache: cache), dynamic: kernel)
 
@@ -655,9 +658,11 @@ final class DFlash2CandidateSelector: Module {
             } else {
                 selected = argMax(scores, axis: -1)
             }
-            predecessor = takeAlong(
-                candidates[0..., position, 0...], selected.expandedDimensions(axis: -1), axis: -1
-            )[0..., 0]
+            predecessor =
+                takeAlong(
+                    candidates[0..., position, 0...], selected.expandedDimensions(axis: -1),
+                    axis: -1
+                )[0..., 0]
             path.append(predecessor)
         }
 

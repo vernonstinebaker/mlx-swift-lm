@@ -52,7 +52,7 @@ public struct CacheCoordinatorConfig: Sendable {
         let mode = kvMode == .none ? defaultKVMode : kvMode
         let size: Int?
         if let defaultMaxKVSize, maxKVSize == nil,
-           Double(promptTokenCount) > Double(defaultMaxKVSize) * longPromptMultiplier
+            Double(promptTokenCount) > Double(defaultMaxKVSize) * longPromptMultiplier
         {
             size = defaultMaxKVSize
         } else {
@@ -82,7 +82,9 @@ public final class PagedCacheManager: @unchecked Sendable {
     }
 
     public var stats: PagedCacheStats {
-        .init(totalBlocks: maxBlocks, allocatedBlocks: 0, freeBlocks: max(0, maxBlocks - 1), cacheHits: 0, cacheMisses: 0)
+        .init(
+            totalBlocks: maxBlocks, allocatedBlocks: 0, freeBlocks: max(0, maxBlocks - 1),
+            cacheHits: 0, cacheMisses: 0)
     }
 
     public func clear() {}
@@ -112,7 +114,8 @@ public final class CacheCoordinator: @unchecked Sendable {
 
     public init(config: CacheCoordinatorConfig = .init()) {
         self.config = config
-        pagedCache = config.usePagedCache
+        pagedCache =
+            config.usePagedCache
             ? PagedCacheManager(
                 blockSize: config.pagedBlockSize,
                 maxBlocks: config.maxCacheBlocks,

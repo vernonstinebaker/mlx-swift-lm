@@ -47,7 +47,9 @@ public final class CompilableKVCache: BaseKVCache {
         return [keys, values, offsetArray]
     }
 
-    public override func update(keys newKeys: MLXArray, values newValues: MLXArray) -> (MLXArray, MLXArray) {
+    public override func update(keys newKeys: MLXArray, values newValues: MLXArray) -> (
+        MLXArray, MLXArray
+    ) {
         if keys == nil {
             keys = MLXArray.zeros(
                 [newKeys.dim(0), newKeys.dim(1), maxLength, newKeys.dim(3)],

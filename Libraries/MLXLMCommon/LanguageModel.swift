@@ -346,7 +346,8 @@ public struct LMOutput {
             if states.count == 1 { return first }
             let aligned = states.compactMap { $0.batchLeadingArrays() }
             guard aligned.count == states.count else { return nil }
-            let keys = Set(aligned[0].keys).intersection(Set(aligned.dropFirst().flatMap { $0.keys }))
+            let keys = Set(aligned[0].keys).intersection(
+                Set(aligned.dropFirst().flatMap { $0.keys }))
             guard !keys.isEmpty else { return nil }
             var stacked: [String: MLXArray] = [:]
             stacked.reserveCapacity(keys.count)
@@ -357,7 +358,7 @@ public struct LMOutput {
             }
             return State(serializedArrays: stacked)
         }
-        
+
         func splitAlongBatch(count: Int) -> [State]? {
             guard count > 0 else { return nil }
             if count == 1 { return [self] }
@@ -388,7 +389,7 @@ public struct LMOutput {
             }
             return split
         }
-        
+
         private func batchLeadingArrays() -> [String: MLXArray]? {
             var arrays: [String: MLXArray] = [:]
             for (key, value) in contents {

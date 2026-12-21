@@ -26,7 +26,7 @@ public final class SpecDecDrafterResolver: @unchecked Sendable {
     public func resolve(strategy: DraftStrategy) throws -> ResolvedDrafter {
         let path: URL
         switch strategy {
-        case let .dflash(drafterPath, _), let .ddtree(drafterPath, _, _):
+        case .dflash(let drafterPath, _), .ddtree(let drafterPath, _, _):
             path = drafterPath.resolvingSymlinksInPath()
         case .dflash2, .none, .autoregressive:
             throw SpecDecStrategyError.unsupportedStrategy(strategy.kindName)
@@ -67,7 +67,7 @@ extension SpecDecDrafterResolver {
     /// Process-wide DFlash 2 drafter cache (a 27B drafter is ~3.8 GB).
     /// Delegates to DFlash2DrafterResolver.shared, which is lock-backed.
     public func resolveDFlash2(strategy: DraftStrategy) throws -> ResolvedDFlash2Drafter {
-        guard case let .dflash2(drafterPath, _) = strategy else {
+        guard case .dflash2(let drafterPath, _) = strategy else {
             throw SpecDecStrategyError.unsupportedStrategy(strategy.kindName)
         }
         let model = try Self.dflash2Resolver.drafter(at: drafterPath)

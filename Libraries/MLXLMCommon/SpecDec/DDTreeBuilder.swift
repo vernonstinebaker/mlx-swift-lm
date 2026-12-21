@@ -32,12 +32,13 @@ public enum DDTreeBuilder {
                     }
                     let candidate = proposal.candidates[rank]
                     let nodeID = nodes.count
-                    nodes.append(.init(
-                        tokenID: candidate.tokenID,
-                        parentID: proposal.nodeID,
-                        depth: depth,
-                        score: candidate.score
-                    ))
+                    nodes.append(
+                        .init(
+                            tokenID: candidate.tokenID,
+                            parentID: proposal.nodeID,
+                            depth: depth,
+                            score: candidate.score
+                        ))
                     nextFrontier.append((nodeID, proposal.path + [candidate.tokenID]))
                 }
             }
@@ -49,7 +50,8 @@ public enum DDTreeBuilder {
 
     private static func ranked(_ candidates: [DDTreeCandidate]) -> [DDTreeCandidate] {
         var seen = Set<Int32>()
-        return candidates
+        return
+            candidates
             .sorted {
                 if $0.score == $1.score {
                     return $0.tokenID < $1.tokenID

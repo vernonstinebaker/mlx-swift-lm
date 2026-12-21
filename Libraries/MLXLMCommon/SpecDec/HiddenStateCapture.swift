@@ -38,7 +38,6 @@ public protocol HiddenStateCaptureModel: LanguageModel {
     // range. Upstream dropped the requirement; we keep it.
     var supportedCaptureLayerIDs: Range<Int> { get }
 
-
     /// Forward pass with per-layer hidden-state capture.
     ///
     /// - Parameters:
@@ -117,14 +116,15 @@ public func extractContextFeature(
     captured: [Int: MLXArray],
     targetLayerIDs: [Int]
 ) -> MLXArray {
-    precondition(!targetLayerIDs.isEmpty,
+    precondition(
+        !targetLayerIDs.isEmpty,
         "DFlash extractContextFeature: targetLayerIDs must be non-empty")
     let tensors = targetLayerIDs.map { id -> MLXArray in
         guard let h = captured[id] else {
             fatalError(
                 "DFlash extractContextFeature: missing captured hidden state "
-                + "for layer \(id). captureLayerIDs must cover all "
-                + "target_layer_ids.")
+                    + "for layer \(id). captureLayerIDs must cover all "
+                    + "target_layer_ids.")
         }
         return h
     }
@@ -169,5 +169,6 @@ public protocol DFlash2StagedVerifyRollbackModel: DFlash2VerifyRollbackModel {
     /// `blockLength` rows. Returns false when a layer has no staged data
     /// (caller must treat the cache as unrecoverable).
     func commitStagedVerifiedBlock(
-        cache: [KVCache], acceptedInputs: Int, blockLength: Int) -> Bool
+        cache: [KVCache], acceptedInputs: Int, blockLength: Int
+    ) -> Bool
 }

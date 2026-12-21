@@ -28,11 +28,13 @@ enum BatchCompile {
         let state = cache.map { $0 as any Updatable }
         let compiled = CompiledForward(
             run: compile(inputs: state, outputs: state) { arguments in
-                [captures.model(
-                    LMInput.Text(tokens: arguments[0])[text: .newAxis],
-                    cache: captures.cache.map { $0 as KVCache },
-                    state: nil
-                ).logits]
+                [
+                    captures.model(
+                        LMInput.Text(tokens: arguments[0])[text: .newAxis],
+                        cache: captures.cache.map { $0 as KVCache },
+                        state: nil
+                    ).logits
+                ]
             })
         return { compiled.run($0) }
     }

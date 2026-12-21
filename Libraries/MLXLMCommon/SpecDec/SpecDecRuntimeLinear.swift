@@ -12,7 +12,7 @@ public struct DFlashLinearArgs: @unchecked Sendable {
     public let temperature: Float
 
     public init(
-        target: any(HiddenStateCaptureModel & TokenEmbedderModel),
+        target: any (HiddenStateCaptureModel & TokenEmbedderModel),
         drafter: DFlashDraftModel,
         targetBlockIDs: [Int],
         maskTokenID: Int32,
@@ -70,8 +70,10 @@ public enum SpecDecRuntimeLinear {
                 verification.logits[0..., blockStart..., 0...], axis: -1
             ).asType(.int32)
             MLX.eval(posterior)
-            FileHandle.standardError.write(Data(
-                "[v1-probe] logitsShape=\(verification.logits.shape) posteriorShape=\(posterior.shape) blockStart=\(blockStart)\n".utf8))
+            FileHandle.standardError.write(
+                Data(
+                    "[v1-probe] logitsShape=\(verification.logits.shape) posteriorShape=\(posterior.shape) blockStart=\(blockStart)\n"
+                        .utf8))
 
             var accepted = 0
             while accepted < blockSize - 1 {
@@ -105,7 +107,8 @@ public enum SpecDecRuntimeLinear {
         precondition(args.drafter.config.blockSize >= 2)
         precondition(args.maxNewTokens > 0)
         precondition(!args.targetBlockIDs.isEmpty)
-        precondition(args.targetBlockIDs.allSatisfy { args.target.supportedCaptureLayerIDs.contains($0) })
+        precondition(
+            args.targetBlockIDs.allSatisfy { args.target.supportedCaptureLayerIDs.contains($0) })
         return args.drafter.config.blockSize
     }
 

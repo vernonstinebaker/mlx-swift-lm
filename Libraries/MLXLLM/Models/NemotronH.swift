@@ -772,7 +772,7 @@ public class NemotronHModel: Module, LLMModel, KVCacheDimensionProvider, LoRAMod
     public func sanitize(weights: [String: MLXArray]) -> [String: MLXArray] {
         // Nemotron 3.5 Lightning ships a multi-token-prediction head (mtp.*) that
         // the causal LM body does not consume; drop it to avoid holding dead weights.
-        let filtered = weights.filter { !($0.key.hasPrefix("mtp.") || $0.key == "mtp" ) }
+        let filtered = weights.filter { !($0.key.hasPrefix("mtp.") || $0.key == "mtp") }
         var sanitized = [String: MLXArray]()
 
         for (key, value) in filterLMHeadWeights(

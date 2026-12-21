@@ -54,24 +54,30 @@ public struct DFlashDrafterConfiguration: Decodable, Sendable {
         hiddenSize = try container.decode(Int.self, forKey: .hiddenSize)
         numHiddenLayers = try container.decode(Int.self, forKey: .numHiddenLayers)
         numAttentionHeads = try container.decode(Int.self, forKey: .numAttentionHeads)
-        numKeyValueHeads = try container.decodeIfPresent(Int.self, forKey: .numKeyValueHeads)
+        numKeyValueHeads =
+            try container.decodeIfPresent(Int.self, forKey: .numKeyValueHeads)
             ?? numAttentionHeads
-        headDim = try container.decodeIfPresent(Int.self, forKey: .headDim)
+        headDim =
+            try container.decodeIfPresent(Int.self, forKey: .headDim)
             ?? hiddenSize / numAttentionHeads
         intermediateSize = try container.decode(Int.self, forKey: .intermediateSize)
         rmsNormEps = try container.decodeIfPresent(Float.self, forKey: .rmsNormEps) ?? 1e-6
         let rope = try container.decodeIfPresent(DFlashRoPEParameters.self, forKey: .ropeParameters)
-        ropeTheta = try container.decodeIfPresent(Float.self, forKey: .ropeTheta)
+        ropeTheta =
+            try container.decodeIfPresent(Float.self, forKey: .ropeTheta)
             ?? rope?.ropeTheta
             ?? 1_000_000
         attentionBias = try container.decodeIfPresent(Bool.self, forKey: .attentionBias) ?? false
         dflashConfig = try container.decode(DFlashInnerConfig.self, forKey: .dflashConfig)
-        blockSize = try container.decodeIfPresent(Int.self, forKey: .blockSize)
+        blockSize =
+            try container.decodeIfPresent(Int.self, forKey: .blockSize)
             ?? dflashConfig.blockSize
-            ?? { throw DecodingError.keyNotFound(
-                CodingKeys.blockSize,
-                .init(codingPath: container.codingPath, debugDescription: "Missing block size")
-            ) }()
+            ?? {
+                throw DecodingError.keyNotFound(
+                    CodingKeys.blockSize,
+                    .init(codingPath: container.codingPath, debugDescription: "Missing block size")
+                )
+            }()
     }
 }
 
@@ -103,7 +109,8 @@ private final class DFlashAttention: Module {
         )
         _queryNorm.wrappedValue = RMSNorm(dimensions: config.headDim, eps: config.rmsNormEps)
         _keyNorm.wrappedValue = RMSNorm(dimensions: config.headDim, eps: config.rmsNormEps)
-        rope = RoPE(dimensions: config.headDim, traditional: false, base: config.ropeTheta, scale: 1)
+        rope = RoPE(
+            dimensions: config.headDim, traditional: false, base: config.ropeTheta, scale: 1)
     }
 
     func callAsFunction(
@@ -128,13 +135,14 @@ private final class DFlashAttention: Module {
         keys = keyNorm(keys).transposed(0, 2, 1, 3)
         queries = rope(queries, offset: positionIDs.asArray(Int.self).first ?? 0)
         keys = rope(keys, offset: 0)
-        return output(MLXFast.scaledDotProductAttention(
-            queries: queries,
-            keys: keys,
-            values: values,
-            scale: scale,
-            mask: .none
-        ).transposed(0, 2, 1, 3).reshaped(batch, length, -1))
+        return output(
+            MLXFast.scaledDotProductAttention(
+                queries: queries,
+                keys: keys,
+                values: values,
+                scale: scale,
+                mask: .none
+            ).transposed(0, 2, 1, 3).reshaped(batch, length, -1))
     }
 }
 
@@ -163,14 +171,17 @@ private final class DFlashDecoderLayer: Module {
     init(_ config: DFlashDrafterConfiguration) {
         _attention.wrappedValue = DFlashAttention(config)
         _inputNorm.wrappedValue = RMSNorm(dimensions: config.hiddenSize, eps: config.rmsNormEps)
-        _postAttentionNorm.wrappedValue = RMSNorm(dimensions: config.hiddenSize, eps: config.rmsNormEps)
+        _postAttentionNorm.wrappedValue = RMSNorm(
+            dimensions: config.hiddenSize, eps: config.rmsNormEps)
         mlp = DFlashMLP(config)
     }
 
     func callAsFunction(hidden: MLXArray, context: MLXArray, positionIDs: MLXArray) -> MLXArray {
-        let attentionOutput = hidden + attention(
-            hidden: inputNorm(hidden), context: context, positionIDs: positionIDs
-        )
+        let attentionOutput =
+            hidden
+            + attention(
+                hidden: inputNorm(hidden), context: context, positionIDs: positionIDs
+            )
         return attentionOutput + mlp(postAttentionNorm(attentionOutput))
     }
 }

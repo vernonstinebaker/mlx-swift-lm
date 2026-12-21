@@ -55,7 +55,8 @@ public actor BatchEngine {
         parameters: GenerateParameters
     ) -> (id: BatchRequestID, stream: AsyncStream<BatchGeneration>) {
         let (stream, continuation) = AsyncStream<BatchGeneration>.makeStream()
-        let request = BatchPendingRequest(input: input, parameters: parameters, continuation: continuation)
+        let request = BatchPendingRequest(
+            input: input, parameters: parameters, continuation: continuation)
         guard !isShutdown else {
             finish(request, reason: .cancelled)
             return (request.id, stream)
@@ -85,13 +86,15 @@ public actor BatchEngine {
                 )
             } catch {
                 let (stream, continuation) = AsyncStream<Generation>.makeStream()
-                continuation.yield(.info(.init(
-                    promptTokenCount: input.text.tokens.size,
-                    generationTokenCount: 0,
-                    promptTime: 0,
-                    generationTime: 0,
-                    stopReason: .cancelled
-                )))
+                continuation.yield(
+                    .info(
+                        .init(
+                            promptTokenCount: input.text.tokens.size,
+                            generationTokenCount: 0,
+                            promptTime: 0,
+                            generationTime: 0,
+                            stopReason: .cancelled
+                        )))
                 continuation.finish()
                 return stream
             }
@@ -118,7 +121,7 @@ public actor BatchEngine {
             var stopped = false
             for await event in tokenStream {
                 switch event {
-                case let .token(token):
+                case .token(let token):
                     if var decoder = streamDecoder {
                         let keepGoing = Self.routeProtocolToken(
                             token,
@@ -143,7 +146,7 @@ public actor BatchEngine {
                             }
                         }
                     }
-                case let .info(info):
+                case .info(let info):
                     if var decoder = streamDecoder {
                         Self.finishProtocol(
                             decoder: &decoder, stopped: stopped,
@@ -153,12 +156,15 @@ public actor BatchEngine {
                         continuation.yield(.chunk(tail))
                     }
                     detokenizer.startNewSegment()
-                    continuation.yield(.info(stopped ? .init(
-                        promptTokenCount: info.promptTokenCount,
-                        generationTokenCount: info.generationTokenCount,
-                        promptTime: info.promptTime,
-                        generationTime: info.generateTime,
-                        stopReason: .stop) : info))
+                    continuation.yield(
+                        .info(
+                            stopped
+                                ? .init(
+                                    promptTokenCount: info.promptTokenCount,
+                                    generationTokenCount: info.generationTokenCount,
+                                    promptTime: info.promptTime,
+                                    generationTime: info.generateTime,
+                                    stopReason: .stop) : info))
                 }
             }
             continuation.finish()
@@ -280,9 +286,10 @@ public actor BatchEngine {
             let request = waitQueue.removeFirst()
             var parameters = request.parameters
             if parameters.maxKVSize == nil,
-               let configuration = cacheCoordinator?.config,
-               let defaultMaxKVSize = configuration.defaultMaxKVSize,
-               Double(request.input.text.tokens.size) > Double(defaultMaxKVSize) * configuration.longPromptMultiplier
+                let configuration = cacheCoordinator?.config,
+                let defaultMaxKVSize = configuration.defaultMaxKVSize,
+                Double(request.input.text.tokens.size) > Double(defaultMaxKVSize)
+                    * configuration.longPromptMultiplier
             {
                 parameters.maxKVSize = defaultMaxKVSize
             }
@@ -323,11 +330,12 @@ public actor BatchEngine {
                     slot.input, cache: slot.cache, state: slot.state, prefill: .init())
                 let logits: MLXArray
                 switch prepared {
-                case let .tokens(text):
-                    let output = context.model(text[text: .newAxis], cache: slot.cache, state: slot.state)
+                case .tokens(let text):
+                    let output = context.model(
+                        text[text: .newAxis], cache: slot.cache, state: slot.state)
                     slot.state = output.state
                     logits = output.logits[0 ..< 1, -1, 0...]
-                case let .logits(output):
+                case .logits(let output):
                     slot.state = output.state
                     logits = output.logits[0 ..< 1, -1, 0...]
                 }
@@ -395,7 +403,8 @@ public actor BatchEngine {
     }
 
     private func decodePacked(_ indices: [Int], state: LMOutput.State?) {
-        let tokens = stacked(indices.compactMap { activeSlots[$0].nextToken }).reshaped(indices.count, 1)
+        let tokens = stacked(indices.compactMap { activeSlots[$0].nextToken }).reshaped(
+            indices.count, 1)
         let layerCount = activeSlots[indices[0]].cache.count
         var arraysCaches: [BatchArraysCache] = []
         var cacheLists: [BatchCacheList] = []
@@ -474,17 +483,19 @@ public actor BatchEngine {
 
     private func promoteToCompiledDecode(_ slot: inout BatchSlot) {
         guard maxBatchSize == 1,
-              slot.state == nil,
-              slot.parameters.enableCompiledBatchDecode,
-              slot.parameters.compiledBatchBuckets.contains(1),
-              slot.cache.allSatisfy({ $0 is KVCacheSimple })
+            slot.state == nil,
+            slot.parameters.enableCompiledBatchDecode,
+            slot.parameters.compiledBatchBuckets.contains(1),
+            slot.cache.allSatisfy({ $0 is KVCacheSimple })
         else {
             return
         }
 
         let requestedLength = slot.promptTokenCount + (slot.maxTokens ?? 0)
         let maxLength = max(256, requestedLength)
-        let promoted = slot.cache.map { CompilableKVCache(from: $0, maxLength: maxLength) as KVCache }
+        let promoted = slot.cache.map {
+            CompilableKVCache(from: $0, maxLength: maxLength) as KVCache
+        }
         MLXExecutionCoordinator.withLock {
             MLX.eval(promoted)
         }
@@ -511,23 +522,28 @@ public actor BatchEngine {
     }
 
     private func finish(_ request: BatchPendingRequest, reason: GenerateStopReason) {
-        request.continuation.yield(.info(.init(
-            promptTokenCount: request.input.text.tokens.size,
-            generationTokenCount: 0,
-            promptTime: 0,
-            generationTime: 0,
-            stopReason: reason)))
+        request.continuation.yield(
+            .info(
+                .init(
+                    promptTokenCount: request.input.text.tokens.size,
+                    generationTokenCount: 0,
+                    promptTime: 0,
+                    generationTime: 0,
+                    stopReason: reason)))
         request.continuation.finish()
     }
 
     private func finish(_ slot: BatchSlot, reason: GenerateStopReason) {
         let now = Date()
-        slot.continuation.yield(.info(.init(
-            promptTokenCount: slot.promptTokenCount,
-            generationTokenCount: slot.generatedTokenCount,
-            promptTime: (slot.decodeStartedAt ?? now).timeIntervalSince(slot.prefillStartedAt),
-            generationTime: slot.decodeStartedAt.map { now.timeIntervalSince($0) } ?? 0,
-            stopReason: reason)))
+        slot.continuation.yield(
+            .info(
+                .init(
+                    promptTokenCount: slot.promptTokenCount,
+                    generationTokenCount: slot.generatedTokenCount,
+                    promptTime: (slot.decodeStartedAt ?? now).timeIntervalSince(
+                        slot.prefillStartedAt),
+                    generationTime: slot.decodeStartedAt.map { now.timeIntervalSince($0) } ?? 0,
+                    stopReason: reason)))
         slot.continuation.finish()
     }
 }

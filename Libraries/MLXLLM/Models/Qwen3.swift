@@ -274,7 +274,8 @@ public class Qwen3Model: Module, LLMModel, KVCacheDimensionProvider, HiddenState
             captureLayerIDs: captureLayerIDs)
         return (
             lmHead?(result.hidden) ?? model.embedTokens.asLinear(result.hidden),
-            result.captured)
+            result.captured
+        )
     }
 
     public func embed(_ tokenIDs: MLXArray) -> MLXArray {

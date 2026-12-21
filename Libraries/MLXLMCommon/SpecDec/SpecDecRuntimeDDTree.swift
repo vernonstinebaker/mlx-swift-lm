@@ -12,7 +12,7 @@ public struct DDTreeArgs: @unchecked Sendable {
     public let blockSize: Int
 
     public init(
-        target: any(HiddenStateCaptureModel & TokenEmbedderModel),
+        target: any (HiddenStateCaptureModel & TokenEmbedderModel),
         drafter: DFlashDraftModel,
         targetBlockIDs: [Int],
         maskTokenID: Int32,
@@ -46,16 +46,17 @@ public enum SpecDecRuntimeDDTree {
         precondition(args.branchingBudget > 0)
         precondition(args.blockSize == args.drafter.config.blockSize)
 
-        let draft = SpecDecRuntimeLinear.run(.init(
-            target: args.target,
-            drafter: args.drafter,
-            targetBlockIDs: args.targetBlockIDs,
-            maskTokenID: args.maskTokenID,
-            inputIds: args.inputIDs,
-            maxNewTokens: args.maxNewTokens,
-            stopTokenIDs: args.stopTokenIDs,
-            temperature: 0
-        ))
+        let draft = SpecDecRuntimeLinear.run(
+            .init(
+                target: args.target,
+                drafter: args.drafter,
+                targetBlockIDs: args.targetBlockIDs,
+                maskTokenID: args.maskTokenID,
+                inputIds: args.inputIDs,
+                maxNewTokens: args.maxNewTokens,
+                stopTokenIDs: args.stopTokenIDs,
+                temperature: 0
+            ))
         let promptLength = args.inputIDs.dim(1)
         let proposals = Array(draft.tokenIds.dropFirst(promptLength))
         guard let rootTokenID = proposals.first else {

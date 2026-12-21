@@ -37,11 +37,11 @@ public enum NativeMTPVerifierStatePolicy {
         let env = ProcessInfo.processInfo.environment
         let raw =
             (requestedMode
-                ?? env["VMLX_NATIVE_MTP_STATE_COMMIT"]
-                ?? env["VMLINUX_NATIVE_MTP_STATE_COMMIT"]
-                ?? env["VMLX_NATIVE_MTP_HYBRID_VERIFY"]
-                ?? env["VMLINUX_NATIVE_MTP_HYBRID_VERIFY"]
-                ?? "")
+            ?? env["VMLX_NATIVE_MTP_STATE_COMMIT"]
+            ?? env["VMLINUX_NATIVE_MTP_STATE_COMMIT"]
+            ?? env["VMLX_NATIVE_MTP_HYBRID_VERIFY"]
+            ?? env["VMLINUX_NATIVE_MTP_HYBRID_VERIFY"]
+            ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
             .replacingOccurrences(of: "-", with: "_")

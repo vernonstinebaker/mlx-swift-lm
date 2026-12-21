@@ -1,5 +1,6 @@
-@testable import MLXLMCommon
 import Testing
+
+@testable import MLXLMCommon
 
 @Suite("DDTree", .serialized)
 struct DDTreeTests {
