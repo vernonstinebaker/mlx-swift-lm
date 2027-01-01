@@ -28,6 +28,8 @@ private final class MockDrafter: Module, StatefulMTPDrafterModel {
     private(set) var receivedQueryOffsets: [Int] = []
     private(set) var receivedPositionDeltaValues: [Int?] = []
     private(set) var receivedCacheOffsets: [Int?] = []
+    private(set) var preparedPromptLength: Int?
+    private(set) var preparedHiddenLength: Int?
 
     init(
         draftedTokenValue: Int32 = 7,
@@ -50,6 +52,19 @@ private final class MockDrafter: Module, StatefulMTPDrafterModel {
 
     func makeState(parameters: GenerateParameters?) -> MTPDrafterState {
         MTPDrafterState(cache: [CountingKVCache()])
+    }
+
+    func prepareDrafterState(
+        target _: any LanguageModel,
+        promptTokens: MLXArray,
+        targetHidden: MLXArray,
+        firstBonus _: MLXArray,
+        positionDeltas _: MLXArray?,
+        state _: inout MTPDrafterState,
+        sampler _: any LogitSampler
+    ) {
+        preparedPromptLength = promptTokens.dim(-1)
+        preparedHiddenLength = targetHidden.dim(1)
     }
 
     func draftBlock(
@@ -2144,4 +2159,97 @@ func testDiscardingAGeneratedTokenDoesNotMoveTheTimeline() throws {
     #expect(timeline <= prompt.count + emitted)
     #expect(timeline >= prompt.count + emitted - 1)
     #expect(iter.mainCacheStorage.nativeAttentionOffsetsAreAligned)
+}
+
+@Test
+func testMTPIteratorRecordsPrefillCheckpointsAtRequestedPositions() throws {
+    let prompt: [Int32] = [1, 2, 3, 4, 5, 6, 7, 8]
+    let model = PositionScriptedMainModel(
+        script: mixedAcceptanceScript(drafted: 7), slidingWindow: 16)
+    let storage = KVCacheStorage(
+        try model.newCache(parameters: nil), plan: .disabled)
+
+    let iter = try MTPSpeculativeTokenIterator(
+        input: LMInput(tokens: MLXArray(prompt)),
+        mainModel: model,
+        drafter: MockDrafter(draftedTokenValue: 7),
+        mainCacheStorage: storage,
+        parameters: GenerateParameters(maxTokens: 4, temperature: 0),
+        blockSize: 4,
+        checkpointsAt: [3, 6])
+
+    #expect(iter.prefillCheckpoints.map { $0.cache.processedTokenCount } == [3, 6])
+}
+
+@Test
+func testMTPIteratorSkipsCheckpointsForNonBalancedPrefillAndEmptyPositions() throws {
+    let prompt: [Int32] = [1, 2, 3, 4, 5, 6]
+    let model = PositionScriptedMainModel(
+        script: mixedAcceptanceScript(drafted: 7), slidingWindow: 16)
+
+    let empty = try MTPSpeculativeTokenIterator(
+        input: LMInput(tokens: MLXArray(prompt)),
+        mainModel: model,
+        drafter: MockDrafter(draftedTokenValue: 7),
+        mainCacheStorage: KVCacheStorage(
+            try model.newCache(parameters: nil), plan: .disabled),
+        parameters: GenerateParameters(maxTokens: 2, temperature: 0),
+        blockSize: 4,
+        checkpointsAt: [])
+    #expect(empty.prefillCheckpoints.isEmpty)
+
+    let remainder = try MTPSpeculativeTokenIterator(
+        input: LMInput(tokens: MLXArray(prompt)),
+        mainModel: model,
+        drafter: MockDrafter(draftedTokenValue: 7),
+        mainCacheStorage: KVCacheStorage(
+            try model.newCache(parameters: nil), plan: .disabled),
+        parameters: GenerateParameters(
+            maxTokens: 2, temperature: 0,
+            prefill: PrefillParameters(chunking: .remainder)),
+        blockSize: 4,
+        checkpointsAt: [3])
+    #expect(remainder.prefillCheckpoints.isEmpty)
+}
+
+@Test
+func testMTPIteratorRecordsCheckpointsWithStatefulDrafterHiddenConcatenation() throws {
+    let prompt: [Int32] = [1, 2, 3, 4, 5, 6, 7, 8]
+    let model = PositionScriptedMainModel(
+        script: mixedAcceptanceScript(drafted: 7), slidingWindow: 16)
+    let drafter = MockDrafter(draftedTokenValue: 7, requiresPromptPrefill: true)
+
+    let iter = try MTPSpeculativeTokenIterator(
+        input: LMInput(tokens: MLXArray(prompt)),
+        mainModel: model,
+        drafter: drafter,
+        mainCacheStorage: KVCacheStorage(
+            try model.newCache(parameters: nil), plan: .disabled),
+        parameters: GenerateParameters(maxTokens: 4, temperature: 0),
+        blockSize: 4,
+        checkpointsAt: [4])
+
+    #expect(iter.prefillCheckpoints.map { $0.cache.processedTokenCount } == [4])
+    #expect(iter.passthroughReason == nil)
+    #expect(drafter.preparedPromptLength == prompt.count)
+    #expect(drafter.preparedHiddenLength == prompt.count)
+}
+
+@Test
+func testMTPIteratorSkipsCheckpointsWhenPassthroughTemperatureIsNonZero() throws {
+    let prompt: [Int32] = [1, 2, 3, 4, 5, 6]
+    let model = PositionScriptedMainModel(
+        script: mixedAcceptanceScript(drafted: 7), slidingWindow: 16)
+    let iter = try MTPSpeculativeTokenIterator(
+        input: LMInput(tokens: MLXArray(prompt)),
+        mainModel: model,
+        drafter: MockDrafter(draftedTokenValue: 7, requiresGreedySampling: true),
+        mainCacheStorage: KVCacheStorage(
+            try model.newCache(parameters: nil), plan: .disabled),
+        parameters: GenerateParameters(maxTokens: 2, temperature: 0.7),
+        blockSize: 4,
+        checkpointsAt: [3])
+
+    #expect(iter.prefillCheckpoints.map { $0.cache.processedTokenCount } == [3])
+    #expect(iter.passthroughReason != nil)
 }

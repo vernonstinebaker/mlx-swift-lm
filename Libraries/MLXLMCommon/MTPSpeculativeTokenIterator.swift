@@ -93,6 +93,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
     let mainCacheStorage: KVCacheStorage
     var mainCache: [KVCache] { mainCacheStorage.cache }
     var kvCachePlan: KVCachePlan { mainCacheStorage.plan }
+    package private(set) var prefillCheckpoints: [PrefillCheckpoint] = []
     var drafterState: MTPDrafterState?
     private var continuationToResume: MTPDrafterContinuation?
     private var finalizedContinuation: MTPDrafterContinuation?
@@ -244,7 +245,9 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
         parameters: GenerateParameters,
         blockSize: Int,
         blockSizing: MTPBlockSizing = .fixed,
-        components: GenerationComponents = .init()
+        components: GenerationComponents = .init(),
+        checkpointsAt checkpointPositions: [Int] = [],
+        checkpointsBeforeRemainder: Bool = false
     ) throws {
         try drafter.validateCompatibility(with: mainModel)
 
@@ -342,6 +345,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
         }
 
         let prefillStart = Date.timeIntervalSinceReferenceDate
+        let allowsCheckpoints = parameters.prefill.chunking == .balanced
         var mtpPrefill = parameters.prefill
         let preservesChunking =
             (mainModel as? any MTPChunkedPromptPrefillModel)?.supportsChunkedPromptPrefill ?? false
@@ -353,7 +357,10 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
             mtpPrefill.stepSize = Int.max
             mtpPrefill.chunking = .unchunked
         }
-        try prepare(input: input, prefill: mtpPrefill)
+        try prepare(
+            input: input, prefill: mtpPrefill,
+            checkpointsAt: allowsCheckpoints ? checkpointPositions : [],
+            checkpointsBeforeRemainder: checkpointsBeforeRemainder)
         self.promptPrefillTime = Date.timeIntervalSinceReferenceDate - prefillStart
 
         if drafter.requiresGreedySampling, parameters.temperature != 0 {
@@ -388,10 +395,15 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
     /// Prefill the main model with the prompt. The drafter's own state starts
     /// empty; its first-round conditioning inputs come from the prefill's
     /// `LMOutput.state`.
-    mutating func prepare(input: LMInput, prefill: PrefillParameters = .init()) throws {
+    mutating func prepare(
+        input: LMInput, prefill: PrefillParameters = .init(),
+        checkpointsAt checkpointPositions: [Int] = [],
+        checkpointsBeforeRemainder: Bool = false
+    ) throws {
         processor?.prompt(input.text.tokens)
         prefill.prefix?(mainCacheStorage.processedTokenCount)
-        let inputLength = input.text.cacheSequenceLength
+        let fullPromptTokens = input.text.tokens
+        let fullPromptLength = input.text.tokens.dim(-1)
         let cachePositionBeforePrefill = mainCacheStorage.processedTokenCount
         let needsFullPromptHidden = drafter.requiresPromptPrefill || continuationToResume != nil
 
@@ -403,8 +415,27 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
         // prompt token, so their `prepare` call receives the emit flag. Other
         // drafters are primed by the explicit one-token follow-up below.
 
+        var input = input
+        var prefill = prefill
+        var accumulatedHidden: [MLXArray] = []
+        if !checkpointPositions.isEmpty {
+            let split = try prefillToCheckpoints(
+                input, at: checkpointPositions, prefill: prefill,
+                needsFullPromptHidden: needsFullPromptHidden,
+                emitTemplate: prefillState)
+            input = split.remainder
+            prefill = split.prefill
+            accumulatedHidden = split.hiddenChunks
+            if needsFullPromptHidden, let updatedState = split.state {
+                prefillState = updatedState
+                prefillState[mtpEmitFlagKey] = true
+                prefillState[mtpTargetLayerIdsKey] = drafter.targetLayerIds
+            }
+        }
+        let inputLength = input.text.cacheSequenceLength
+
         let incomingPrefillState: LMOutput.State? =
-            needsFullPromptHidden ? prefillState : persistentState
+            needsFullPromptHidden ? prefillState : persistentTargetState(from: mainState)
         switch try mainModel.prepare(
             input, cache: mainCache, state: incomingPrefillState, prefill: prefill)
         {
@@ -414,6 +445,9 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
                 remainingLength <= inputLength,
                 "Main model prepare returned more tokens than it received")
             mainCacheStorage.commitProcessedTokens(inputLength - remainingLength)
+            if checkpointsBeforeRemainder, remainingLength > 0, remainingLength < inputLength {
+                try recordPrefillCheckpoint()
+            }
             y = tokens
             // Final prompt position not yet evaluated -- run one forward to
             // produce the bonus token AND prime drafter state.
@@ -522,7 +556,16 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
             }
         }
 
-        let promptLength = input.text.tokens.dim(-1)
+        if !accumulatedHidden.isEmpty,
+            let remainderHidden = mainState?[mtpLastHiddenStatesKey],
+            remainderHidden.dim(1) > 0
+        {
+            var mergedState = mainState ?? LMOutput.State()
+            mergedState[mtpLastHiddenStatesKey] = concatenated(
+                accumulatedHidden + [remainderHidden], axis: 1)
+            mainState = mergedState
+        }
+
         if let targetHidden = mainState?[mtpLastHiddenStatesKey], targetHidden.dim(1) > 0 {
             targetBoundaryHidden = targetHidden[0..., (-1)..., 0...]
         }
@@ -533,7 +576,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
                 let resumableDrafter = drafter as? any ResumableMTPDrafterModel,
                 var currentDrafterState = drafterState,
                 let suffixTargetHidden = mainState?[mtpLastHiddenStatesKey],
-                suffixTargetHidden.dim(1) >= promptLength
+                suffixTargetHidden.dim(1) >= fullPromptLength
             else {
                 switchToPassthrough(
                     reason:
@@ -545,8 +588,8 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
             proposalSampler?.discardProposals()
             let resumed = resumableDrafter.resumeDrafterState(
                 target: mainModel,
-                suffixTokens: input.text.tokens,
-                suffixTargetHidden: suffixTargetHidden[0..., ..<promptLength, 0...],
+                suffixTokens: fullPromptTokens,
+                suffixTargetHidden: suffixTargetHidden[0..., ..<fullPromptLength, 0...],
                 targetBoundaryHidden: continuation.targetBoundaryHidden,
                 firstBonus: y.tokens,
                 positionDeltas: mainState?[mtpPositionDeltasKey],
@@ -565,7 +608,7 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
                 let statefulDrafter = drafter as? any StatefulMTPDrafterModel,
                 var currentDrafterState = drafterState,
                 let targetHidden = mainState?[mtpLastHiddenStatesKey],
-                targetHidden.dim(1) >= promptLength
+                targetHidden.dim(1) >= fullPromptLength
             else {
                 switchToPassthrough(
                     reason:
@@ -576,8 +619,8 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
             proposalSampler?.discardProposals()
             statefulDrafter.prepareDrafterState(
                 target: mainModel,
-                promptTokens: input.text.tokens,
-                targetHidden: targetHidden,
+                promptTokens: fullPromptTokens,
+                targetHidden: targetHidden[0..., ..<fullPromptLength, 0...],
                 firstBonus: y.tokens,
                 positionDeltas: mainState?[mtpPositionDeltasKey],
                 state: &currentDrafterState,
@@ -593,6 +636,72 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
         }
 
         try kvCachePlan.applyAndValidate(to: mainCacheStorage)
+    }
+
+    private mutating func prefillToCheckpoints(
+        _ input: LMInput, at positions: [Int], prefill: PrefillParameters,
+        needsFullPromptHidden: Bool, emitTemplate: LMOutput.State
+    ) throws -> (
+        remainder: LMInput, prefill: PrefillParameters,
+        hiddenChunks: [MLXArray], state: LMOutput.State?
+    ) {
+        precondition(
+            input.image == nil && input.video == nil && input.audio == nil
+                && input.text.mask == nil,
+            "a prefill checkpoint splits text-only input")
+        let total = input.text.cacheSequenceLength
+        precondition(
+            positions.allSatisfy { (0 ..< total).contains($0) },
+            "a prefill checkpoint leaves at least the last input token to sample from")
+        precondition(
+            zip(positions, positions.dropFirst()).allSatisfy { $0 < $1 },
+            "prefill checkpoints are ascending")
+
+        var start = 0
+        var hiddenChunks: [MLXArray] = []
+        var latestState: LMOutput.State? = persistentTargetState(from: mainState)
+        for position in positions {
+            if position > start {
+                let segment = LMInput(text: input.text[.ellipsis, start ..< position])
+                if needsFullPromptHidden {
+                    var segState = persistentTargetState(from: latestState) ?? emitTemplate
+                    segState[mtpEmitFlagKey] = true
+                    segState[mtpTargetLayerIdsKey] = drafter.targetLayerIds
+                    let output = mainModel(
+                        segment.text[text: .newAxis], cache: mainCache, state: segState)
+                    mainCacheStorage.commitProcessedTokens(segment.text.cacheSequenceLength)
+                    latestState = output.state
+                    if let segHidden = output.state?[mtpLastHiddenStatesKey], segHidden.dim(1) > 0 {
+                        hiddenChunks.append(segHidden)
+                    }
+                    mainState = persistentTargetState(from: latestState)
+                } else {
+                    latestState = try mainModel.prefill(
+                        segment, into: mainCacheStorage, state: latestState,
+                        parameters: prefill.pass(after: start, of: total))
+                    mainState = persistentTargetState(from: latestState)
+                }
+            }
+            try recordPrefillCheckpoint()
+            start = position
+        }
+        return (
+            LMInput(text: input.text[.ellipsis, start...]),
+            prefill.pass(after: start, of: total),
+            hiddenChunks,
+            latestState
+        )
+    }
+
+    private mutating func recordPrefillCheckpoint() throws {
+        if kvCachePlan.requiresRealizedCheckpoint {
+            try kvCachePlan.applyAndValidate(to: mainCacheStorage)
+        }
+        if let checkpoint = mainCacheStorage.checkpoint() {
+            prefillCheckpoints.append(
+                PrefillCheckpoint(
+                    cache: checkpoint, state: persistentTargetState(from: mainState)))
+        }
     }
 
     /// Single round: draft `blockSize - 1` tokens, verify with main, accept
