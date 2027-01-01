@@ -2236,6 +2236,75 @@ func testMTPIteratorRecordsCheckpointsWithStatefulDrafterHiddenConcatenation() t
 }
 
 @Test
+func testMTPIteratorRecordsCheckpointsWithBatched2DInputAndStatefulDrafter() throws {
+    final class RankCheckingMainModel: Module, LanguageModel {
+        let vocabSize = 16
+        var sawUnexpectedRank = false
+
+        func prepare(
+            _ input: LMInput, cache: [KVCache], state: LMOutput.State?,
+            prefill: PrefillParameters
+        ) throws -> PrepareResult {
+            let tokens = input.text.tokens
+            if tokens.ndim != 2 {
+                sawUnexpectedRank = true
+            }
+            return .tokens(input.text)
+        }
+
+        func callAsFunction(
+            _ input: LMInput.Text, cache: [KVCache]?, state: LMOutput.State?
+        ) -> LMOutput {
+            let tokens = input.tokens
+            if tokens.ndim != 2 {
+                sawUnexpectedRank = true
+            }
+            let seq = tokens.dim(-1)
+            for c in cache ?? [] {
+                _ = c.update(
+                    keys: MLXArray.zeros([1, 1, seq, 4]),
+                    values: MLXArray.zeros([1, 1, seq, 4]))
+            }
+            var outState = state ?? LMOutput.State()
+            if outState[mtpEmitFlagKey] == true {
+                outState[mtpLastHiddenStatesKey] = MLXArray.zeros([1, seq, 8])
+            }
+            return LMOutput(
+                logits: MLXArray.zeros([1, seq, vocabSize]),
+                state: outState)
+        }
+
+        func newCache(parameters: GenerateParameters?) -> [KVCache] {
+            [KVCacheSimple()]
+        }
+
+        func sanitize(weights: [String: MLXArray]) -> [String: MLXArray] { weights }
+    }
+
+    let prompt: [Int32] = [1, 2, 3, 4, 5, 6, 7, 8]
+    let batchedInput = LMInput(
+        text: LMInput.Text(tokens: MLXArray(prompt).reshaped(1, prompt.count)))
+    let model = RankCheckingMainModel()
+    let drafter = MockDrafter(draftedTokenValue: 7, requiresPromptPrefill: true)
+
+    let iter = try MTPSpeculativeTokenIterator(
+        input: batchedInput,
+        mainModel: model,
+        drafter: drafter,
+        mainCacheStorage: KVCacheStorage(
+            try model.newCache(parameters: nil), plan: .disabled),
+        parameters: GenerateParameters(maxTokens: 4, temperature: 0),
+        blockSize: 4,
+        checkpointsAt: [4])
+
+    #expect(!model.sawUnexpectedRank)
+    #expect(iter.prefillCheckpoints.map { $0.cache.processedTokenCount } == [4])
+    #expect(iter.passthroughReason == nil)
+    #expect(drafter.preparedPromptLength == prompt.count)
+    #expect(drafter.preparedHiddenLength == prompt.count)
+}
+
+@Test
 func testMTPIteratorSkipsCheckpointsWhenPassthroughTemperatureIsNonZero() throws {
     let prompt: [Int32] = [1, 2, 3, 4, 5, 6]
     let model = PositionScriptedMainModel(
