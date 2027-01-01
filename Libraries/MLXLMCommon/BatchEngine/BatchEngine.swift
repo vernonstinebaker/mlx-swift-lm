@@ -266,6 +266,7 @@ public actor BatchEngine {
     }
 
     private func schedulingLoop() async {
+        var stepsSinceYield = 0
         while !Task.isCancelled, !isShutdown {
             guard !waitQueue.isEmpty || !activeSlots.isEmpty else { break }
             admitPendingRequests()
@@ -276,7 +277,11 @@ public actor BatchEngine {
                 MLXExecutionCoordinator.withLock { Memory.clearCache() }
                 stepsSinceMemoryPurge = 0
             }
-            await Task.yield()
+            stepsSinceYield += 1
+            if !waitQueue.isEmpty || stepsSinceYield >= 16 {
+                stepsSinceYield = 0
+                await Task.yield()
+            }
         }
         loopTask = nil
     }
@@ -327,7 +332,8 @@ public actor BatchEngine {
         do {
             firstToken = try MLXExecutionCoordinator.withLock {
                 let prepared = try context.model.prepare(
-                    slot.input, cache: slot.cache, state: slot.state, prefill: .init())
+                    slot.input, cache: slot.cache, state: slot.state,
+                    prefill: slot.parameters.prefill)
                 let logits: MLXArray
                 switch prepared {
                 case .tokens(let text):
@@ -339,9 +345,10 @@ public actor BatchEngine {
                     slot.state = output.state
                     logits = output.logits[0 ..< 1, -1, 0...]
                 }
+                let sampled = slot.sample(logits)
                 MLX.eval(slot.cache)
-                MLX.eval(logits)
-                return slot.sample(logits)
+                MLX.eval(sampled)
+                return sampled
             }
         } catch {
             finish(slot, reason: .cancelled)
@@ -452,16 +459,17 @@ public actor BatchEngine {
     private func decodeStateful(_ index: Int) {
         var slot = activeSlots[index]
         guard let nextToken = slot.nextToken else { return }
-        let logits = MLXExecutionCoordinator.withLock {
+        let sampled = MLXExecutionCoordinator.withLock {
             let output = context.model(
                 LMInput.Text(tokens: nextToken.reshaped(1, 1)),
                 cache: slot.cache,
                 state: slot.state)
             slot.state = output.state
-            MLX.eval(output.logits)
-            return output.logits[0 ..< 1, 0, 0...]
+            let token = slot.sample(output.logits[0 ..< 1, 0, 0...])
+            MLX.eval(token)
+            return token
         }
-        emit(slot.sample(logits), to: &slot)
+        emit(sampled, to: &slot)
         activeSlots[index] = slot
     }
 
@@ -471,13 +479,14 @@ public actor BatchEngine {
     ) {
         var slot = activeSlots[index]
         guard let nextToken = slot.nextToken else { return }
-        let logits = MLXExecutionCoordinator.withLock {
+        let sampled = MLXExecutionCoordinator.withLock {
             let result = forward([nextToken])
             precondition(result.count == 1)
-            MLX.eval(result[0])
-            return result[0][0 ..< 1, 0, 0...]
+            let token = slot.sample(result[0][0 ..< 1, 0, 0...])
+            MLX.eval(token)
+            return token
         }
-        emit(slot.sample(logits), to: &slot)
+        emit(sampled, to: &slot)
         activeSlots[index] = slot
     }
 
