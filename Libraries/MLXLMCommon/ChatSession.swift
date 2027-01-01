@@ -2223,6 +2223,24 @@ public final class ChatSession {
                                 handler: transformer.makeHandler(wrapping: base))
                         }
 
+                        func recordPrefillCheckpoints(_ prefillCheckpoints: [PrefillCheckpoint]) {
+                            guard let tokens = conversation?.cachedTokens else { return }
+                            let preambleLength = preambleCheckpointPosition.map {
+                                cachedPromptTokenCount + $0
+                            }
+                            for prefill in prefillCheckpoints {
+                                let length = prefill.cache.processedTokenCount
+                                let checkpoint = Conversation.Checkpoint(
+                                    tokens: Array(tokens.prefix(length)), prefill: prefill)
+                                if length == preambleLength {
+                                    conversation?.checkpoints.preamble = checkpoint
+                                } else {
+                                    conversation?.checkpoints.record(
+                                        checkpoint, answering: checkpointAnswers)
+                                }
+                            }
+                        }
+
                         func defaultGeneration() throws -> GenerationRun {
                             // Seed the carried state and read back the post-prefill state so the
                             // next turn, or the next tool restart, anchors correctly.
@@ -2237,22 +2255,7 @@ public final class ChatSession {
                                     .compactMap { $0 },
                                 checkpointsBeforeRemainder: checkpointBeforeRemainder)
                             lmState = iterator.state
-                            if let tokens = conversation?.cachedTokens {
-                                let preambleLength = preambleCheckpointPosition.map {
-                                    cachedPromptTokenCount + $0
-                                }
-                                for prefill in prefillCheckpoints {
-                                    let length = prefill.cache.processedTokenCount
-                                    let checkpoint = Conversation.Checkpoint(
-                                        tokens: Array(tokens.prefix(length)), prefill: prefill)
-                                    if length == preambleLength {
-                                        conversation?.checkpoints.preamble = checkpoint
-                                    } else {
-                                        conversation?.checkpoints.record(
-                                            checkpoint, answering: checkpointAnswers)
-                                    }
-                                }
-                            }
+                            recordPrefillCheckpoints(prefillCheckpoints)
 
                             return startGeneration(iterator)
                         }
@@ -2321,8 +2324,12 @@ public final class ChatSession {
                                     parameters: generateParameters,
                                     blockSize: blockSize,
                                     blockSizing: sizing,
-                                    components: components
+                                    components: components,
+                                    checkpointsAt: [preambleCheckpointPosition, checkpointPosition]
+                                        .compactMap { $0 },
+                                    checkpointsBeforeRemainder: checkpointBeforeRemainder
                                 )
+                                recordPrefillCheckpoints(iterator.prefillCheckpoints)
 
                                 generation = startGeneration(iterator)
                             } catch MTPInitializationError.unsupportedSpeculativeCache {
