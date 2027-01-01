@@ -451,7 +451,8 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
             y = tokens
             // Final prompt position not yet evaluated -- run one forward to
             // produce the bonus token AND prime drafter state.
-            let result = mainModel(y[text: .newAxis], cache: mainCache, state: prefillState)
+            let batched = y.tokens.ndim == 1 ? y[text: .newAxis] : y
+            let result = mainModel(batched, cache: mainCache, state: prefillState)
             mainCacheStorage.commitProcessedTokens(y.cacheSequenceLength)
             let modelLogits = result.logits[0..., -1, 0...]
             let logits =
@@ -667,11 +668,31 @@ public struct MTPSpeculativeTokenIterator: TokenIteratorProtocol {
                     var segState = persistentTargetState(from: latestState) ?? emitTemplate
                     segState[mtpEmitFlagKey] = true
                     segState[mtpTargetLayerIdsKey] = drafter.targetLayerIds
-                    let output = mainModel(
-                        segment.text[text: .newAxis], cache: mainCache, state: segState)
-                    mainCacheStorage.commitProcessedTokens(segment.text.cacheSequenceLength)
-                    latestState = output.state
-                    if let segHidden = output.state?[mtpLastHiddenStatesKey], segHidden.dim(1) > 0 {
+                    let segLength = segment.text.cacheSequenceLength
+                    switch try mainModel.prepare(
+                        segment, cache: mainCache, state: segState,
+                        prefill: prefill.pass(after: start, of: total))
+                    {
+                    case .tokens(let remaining):
+                        let remainingLength = remaining.cacheSequenceLength
+                        precondition(
+                            remainingLength <= segLength,
+                            "Main model prepare returned more tokens than it received")
+                        mainCacheStorage.commitProcessedTokens(segLength - remainingLength)
+                        if remainingLength > 0 {
+                            let batched =
+                                remaining.tokens.ndim == 1 ? remaining[text: .newAxis] : remaining
+                            let output = mainModel(batched, cache: mainCache, state: segState)
+                            mainCacheStorage.commitProcessedTokens(remainingLength)
+                            latestState = output.state
+                        } else {
+                            latestState = segState
+                        }
+                    case .logits(let output):
+                        mainCacheStorage.commitProcessedTokens(segLength)
+                        latestState = output.state
+                    }
+                    if let segHidden = latestState?[mtpLastHiddenStatesKey], segHidden.dim(1) > 0 {
                         hiddenChunks.append(segHidden)
                     }
                     mainState = persistentTargetState(from: latestState)
